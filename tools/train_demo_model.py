@@ -1,22 +1,22 @@
 """Train a small PRACTICE model on made-up random numbers.
 
 Nothing here comes from patients or from the paper. The ranges and the rule that
-creates the labels are arbitrary. The output folder has the same files as a real
-research run, so export_model.py and verify.py treat both the same way.
+creates the labels are arbitrary. The output folder has the same two files as the
+real model, so export_model.py and verify.py treat both the same way.
 """
-import hashlib
 import json
 from pathlib import Path
 
 import joblib
 import numpy as np
-import sklearn
 from imblearn import FunctionSampler
 from imblearn.pipeline import Pipeline
 from sklearn.ensemble import AdaBoostClassifier
 from sklearn.metrics import f1_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.tree import DecisionTreeClassifier
+
+from export_model import STATS_FILE
 
 OUT = Path(__file__).resolve().parents[1] / "build" / "demo"
 SEED = 20260101
@@ -70,21 +70,12 @@ def main():
     threshold = float(max(candidates, key=lambda t: f1_score(y_valid, score >= t, zero_division=0)))
 
     OUT.mkdir(parents=True, exist_ok=True)
-    checkpoint = OUT / "cycle_01.joblib"
     record = {"family": "adaboost", "cycle": 1, "threshold": threshold}
-    joblib.dump({"fingerprint": "demo", "record": record, "estimator": model}, checkpoint)
-    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    files = {
-        "cycle_01.json": {"fingerprint": "demo", "sha256": digest, "complete": True},
-        "results.json": {"demo": True, "status": "complete", "run_id": "demo", "fingerprint": "demo", "target": "fi",
-                         "ensembles": {"single_model": {"family": "adaboost", "cycle": 1, "threshold": threshold}}},
-        "identity.json": {"fingerprint": "demo", "identity": {
-            "prepared": {"features": FEATURES}, "dependencies": {"scikit-learn": sklearn.__version__}}},
-        "preprocessing.json": {"features": FEATURES, "mean": scaler.mean_.tolist(),
-                               "scale": scaler.scale_.tolist(), "median": median.tolist()},
-    }
-    for name, value in files.items():
-        (OUT / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    joblib.dump({"record": record, "estimator": model}, OUT / "cycle_01.joblib")
+    stats = {"demo": True, "source": "Made-up random numbers",
+             "n_train_patient_days": len(y_train), "n_train_fi_positive": int(y_train.sum()), "feature_order": FEATURES,
+             "mean_": scaler.mean_.tolist(), "scale_": scaler.scale_.tolist(), "median_original_units": median.tolist()}
+    (OUT / STATS_FILE).write_text(json.dumps(stats, indent=2) + "\n", encoding="utf-8")
     print(f"Practice model saved to {OUT}: {len(model[-1].estimators_)} trees, threshold {threshold:.6f}")
 
 

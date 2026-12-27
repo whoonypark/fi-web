@@ -14,6 +14,7 @@ function checkField(field, text) {
     return { error: "Enter a number, using a point for decimals and no other symbols." };
   }
   const value = Number(text);
+  if (value > field.max && field.aboveMax) return { error: field.aboveMax };
   if (value < field.min || value > field.max) {
     return { error: `Must be between ${field.min} and ${field.max}.` };
   }

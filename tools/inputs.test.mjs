@@ -56,6 +56,18 @@ test("whole-number fields refuse decimals; the liver score accepts them", () => 
   assert.deepEqual(errorsFor({ avg_liver: "2.75" }), []);
 });
 
+test("day 14 is accepted; day 15 is reported as outside the range of the model", () => {
+  assert.deepEqual(errorsFor({ day_index: "14" }), []);
+  const { errors } = readInputs(model, { ...good, day_index: "15" });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /^Outside the range of the model/);
+});
+
+test("a blank is never read as zero", () => {
+  assert.deepEqual(errorsFor({ grv_prev1d: "", stool_frequency_prev1d: "" }).sort(), ["grv_prev1d", "stool_frequency_prev1d"]);
+  assert.equal(readInputs(model, good).values.emesis_amount_prev1d, null);
+});
+
 test("every problem is reported at once", () => {
   assert.deepEqual(errorsFor({ age: "", grv_prev1d: "-1", uo_24hr: "x" }).sort(), ["age", "grv_prev1d", "uo_24hr"]);
 });

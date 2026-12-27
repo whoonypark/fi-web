@@ -1,25 +1,35 @@
-"""Convert a trained AdaBoost run into the JSON file the web page reads.
+"""Convert a trained AdaBoost checkpoint into the JSON file the web page reads.
 
     python tools/export_model.py build/demo      -> model.demo.json
     python tools/export_model.py private/real    -> model.json
 
-The source folder holds results.json, identity.json, preprocessing.json and the
-selected checkpoint (cycle_0X.joblib with cycle_0X.json). The practice model is
-marked "demo": true in its results.json, and that alone decides the output name.
+The source folder holds the selected checkpoint (cycle_0X.joblib) and
+fi_train_scaler_stats.json with the training means, scales and medians. The
+practice model has "demo": true there, and that alone decides the output name.
 """
 import argparse
 import hashlib
 import json
+import warnings
 from pathlib import Path
 
 import joblib
 import numpy as np
 import sklearn
 from sklearn.ensemble import AdaBoostClassifier
+from sklearn.exceptions import InconsistentVersionWarning
 from sklearn.tree import DecisionTreeClassifier
 
 ROOT = Path(__file__).resolve().parents[1]
 FORMAT = "fi-web-model-1"
+STATS_FILE = "fi_train_scaler_stats.json"
+# Input order of the study models (FEATURES in fi/config.py). The checkpoint itself holds no names.
+FEATURE_ORDER = [
+    "en_1day_sum_cc", "day_index", "stool_frequency_prev1d", "iv_1day_sum_cc_prev1d", "grv_prev1d",
+    "icu_day_index", "heart_rate_avg", "age", "avg_lung", "avg_a_po2", "avg_gcs_min", "mild_liver_disease",
+    "rate_norepinephrine", "avg_cardio", "avg_liver", "platelet_avg", "bilirubin_max", "creatinine_max",
+    "weight_admit", "uo_24hr", "emesis_amount_prev1d",
+]
 
 
 def require(condition, message):
@@ -33,42 +43,59 @@ def read_json(path):
 
 
 def load_source(folder):
-    """Load one run after checking that its files belong together."""
+    """Load the checkpoint and the training statistics, and check that they belong together."""
     folder = Path(folder)
-    results = read_json(folder / "results.json")
-    identity = read_json(folder / "identity.json")
-    preprocessing = read_json(folder / "preprocessing.json")
+    checkpoints = sorted(folder.glob("cycle_*.joblib"))
+    require(len(checkpoints) == 1, f"expected one cycle_0X.joblib in {folder}, found {len(checkpoints)}")
+    checkpoint = checkpoints[0]
+    stats = read_json(folder / STATS_FILE)
+    features = stats["feature_order"]
+    require(features == FEATURE_ORDER, f"{STATS_FILE}: the variable order differs from the study")
+    preprocessing = {"mean": stats["mean_"], "scale": stats["scale_"], "median": stats["median_original_units"]}
+    for key, column in preprocessing.items():
+        values = np.asarray(column, dtype=float)
+        require(values.shape == (len(features),) and np.isfinite(values).all(), f"{STATS_FILE}: the {key} values are invalid")
+    require(min(preprocessing["scale"]) > 0, f"{STATS_FILE}: every scale must be positive")
 
-    require(results.get("status") == "complete", "the run is not complete")
-    require(results.get("target") == "fi", "this run does not predict FI")
-    require(results["fingerprint"] == identity["fingerprint"], "results.json and identity.json are from different runs")
-    selected = results["ensembles"]["single_model"]
-    require(selected["family"] == "adaboost", "the selected model is not AdaBoost")
+    # joblib files can run code when opened: use only files whose origin you know.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", InconsistentVersionWarning)
+        try:
+            saved = joblib.load(checkpoint)
+        except InconsistentVersionWarning as error:
+            raise SystemExit(f"STOPPED: {error}")
+    record = saved["record"]
+    require(record["family"] == "adaboost", "the checkpoint is not AdaBoost")
+    require(checkpoint.stem == f"cycle_{record['cycle']:02d}", "the checkpoint name and its cycle differ")
+    check_training_rows(adaboost_of(saved["estimator"], len(features)), stats)
+    return {"demo": stats.get("demo") is True, "features": features, "preprocessing": preprocessing,
+            "estimator": saved["estimator"], "threshold": float(record["threshold"]),
+            "sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest()}
 
-    trained_with = identity["identity"]["dependencies"].get("scikit-learn")
-    require(trained_with == sklearn.__version__,
-            f"the model was trained with scikit-learn {trained_with}, but {sklearn.__version__} is installed")
 
-    features = identity["identity"]["prepared"]["features"]
-    require(preprocessing["features"] == features, "preprocessing.json has a different variable order from the run")
-    for key in ("mean", "scale", "median"):
-        values = np.asarray(preprocessing[key], dtype=float)
-        require(values.shape == (len(features),) and np.isfinite(values).all(), f"preprocessing.json: '{key}' is invalid")
-    require(min(preprocessing["scale"]) > 0, "preprocessing.json: every scale must be positive")
+def check_training_rows(model, stats):
+    """The first tree still knows how many rows, and how many FI rows, it was trained on."""
+    first = model.estimators_[0]
+    rows = int(first.tree_.n_node_samples[0])
+    share = first.tree_.value[0, 0, 1] / first.tree_.value[0, 0].sum()
+    weight = first.class_weight[1] / first.class_weight[0]
+    positives = share * rows / (weight + share - share * weight)
+    require(rows == stats["n_train_patient_days"] and abs(positives - stats["n_train_fi_positive"]) < 1e-3,
+            f"the checkpoint was trained on {rows} rows with {positives:.2f} FI, which differs from {STATS_FILE}")
 
-    checkpoint = folder / f"cycle_{selected['cycle']:02d}.joblib"
-    marker = read_json(checkpoint.with_suffix(".json"))
-    require(checkpoint.is_file(), f"missing file: {checkpoint}")
-    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
-    require(marker["complete"] is True and marker["sha256"] == digest, "the checkpoint does not match its .json marker")
-    # joblib files can run code when opened, so this happens only after the checksum matches.
-    saved = joblib.load(checkpoint)
-    require(saved["fingerprint"] == results["fingerprint"], "the checkpoint is from a different run")
-    require(saved["record"]["family"] == "adaboost" and saved["record"]["cycle"] == selected["cycle"],
-            "the checkpoint is not the selected cycle")
-    require(saved["record"]["threshold"] == selected["threshold"], "the checkpoint and results.json thresholds differ")
-    return {"demo": results.get("demo") is True, "features": features, "preprocessing": preprocessing,
-            "estimator": saved["estimator"], "threshold": float(selected["threshold"]), "sha256": digest}
+
+def check_whole_number_splits(model, fields):
+    """Whole-number variables must split halfway between whole numbers (2.5 days) in original units.
+
+    A wrong mean, scale or variable order breaks this.
+    """
+    for i, field in enumerate(fields):
+        if not (field.get("integer") or field.get("choices")):
+            continue
+        splits = np.concatenate([t.tree_.threshold[t.tree_.feature == i] for t in model.estimators_])
+        doubled = 2 * (splits * field["scale"] + field["mean"])
+        require(np.abs(doubled - np.round(doubled)).max(initial=0) < 1e-4,
+                f"the mean and scale of {field['name']} do not fit the checkpoint")
 
 
 def adaboost_of(estimator, feature_count):
@@ -101,11 +128,12 @@ def build(source):
     pre = source["preprocessing"]
     fields = []
     for i, name in enumerate(source["features"]):
-        field = {key: value for key, value in definitions[name].items() if key != "confirm"}
+        field = definitions[name]
         require(field["min"] <= pre["median"][i] <= field["max"],
                 f"the median of {name} ({pre['median'][i]}) is outside the range in fields.json; check the unit")
         fields.append({**field, "mean": pre["mean"][i], "scale": pre["scale"][i], "median": pre["median"][i]})
     model = adaboost_of(source["estimator"], len(fields))
+    check_whole_number_splits(model, fields)
     return {"format": FORMAT, "demo": source["demo"], "sklearn": sklearn.__version__,
             "checkpoint_sha256": source["sha256"], "threshold": source["threshold"], "fields": fields,
             "weight_sum": float(model.estimator_weights_.sum()),
@@ -122,10 +150,7 @@ def main():
     print(f"Wrote {output.name}: {len(result['trees'])} trees, {len(result['fields'])} variables, "
           f"threshold {result['threshold']:.6f}, {output.stat().st_size / 1024:.0f} KB")
     if not source["demo"]:
-        print("\nStill to confirm before publishing (tools/fields.json):")
-        for field in read_json(ROOT / "tools" / "fields.json")["fields"]:
-            if "confirm" in field:
-                print(f"  - {field['name']}: {field['confirm']}")
+        print("This is the real model. Do not commit or push it before it has been approved (see README.md).")
 
 
 if __name__ == "__main__":

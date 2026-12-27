@@ -1,0 +1,16 @@
+# Real model and anything that could carry clinical data. Never commit these.
+model.json
+*.pkl
+*.joblib
+*.csv
+*.parquet
+*.npz
+*.npy
+private/
+
+# Local tooling
+.venv/
+build/
+node_modules/
+__pycache__/
+.DS_Store

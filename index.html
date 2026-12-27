@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <!-- The browser itself blocks requests to any other site. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'">
+  <title>Feeding Intolerance Research Calculator</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="notices">
+    <p class="demo" id="demo-banner" hidden>DEMO MODEL - results are not real</p>
+    <p class="research">For research use only. Not for clinical decision-making. Do not enter patient identifiers.</p>
+  </header>
+
+  <main>
+    <h1>Feeding Intolerance Research Calculator</h1>
+    <p>Enter the values for one ICU patient-day. The calculation runs in this browser. Nothing you type is saved or sent.</p>
+
+    <p id="status" role="status">Loading the model…</p>
+    <noscript><p>This page needs JavaScript to calculate.</p></noscript>
+
+    <form id="form" autocomplete="off" novalidate hidden>
+      <h2>Required</h2>
+      <div class="fields" id="required"></div>
+
+      <details id="optional-section">
+        <summary>Optional inputs (<span id="optional-count"></span>)</summary>
+        <p>Leave a field blank if the value is unknown. A blank is replaced with the median of the data the model was trained on. If the true value is zero, enter 0.</p>
+        <div class="fields" id="optional"></div>
+      </details>
+
+      <div class="actions">
+        <button type="submit">Calculate</button>
+        <button type="reset" class="secondary">Clear</button>
+      </div>
+    </form>
+
+    <section id="problems" class="box" tabindex="-1" aria-labelledby="problems-title" hidden>
+      <h2 id="problems-title"></h2>
+      <ul id="problem-list"></ul>
+    </section>
+
+    <section id="result" class="box" tabindex="-1" aria-labelledby="decision" hidden>
+      <p class="demo" id="demo-result" hidden>DEMO MODEL - results are not real</p>
+      <h2 id="decision"></h2>
+      <p id="score"></p>
+      <p>The score is not a probability of feeding intolerance. A result below the threshold does not rule it out.</p>
+      <h3 id="median-title"></h3>
+      <ul id="median-list"></ul>
+      <p id="median-note">The study filled in missing values with a different method, so results with replaced values can differ from the study model.</p>
+    </section>
+  </main>
+</body>
+</html>

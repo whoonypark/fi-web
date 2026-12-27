@@ -1,0 +1,49 @@
+:root { color-scheme: light; --ink: #000; --paper: #fff; --muted: #555; --line: #999; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { scroll-padding-top: 9rem; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+
+.notices { position: sticky; top: 0; z-index: 1; background: var(--paper); border-bottom: 1px solid var(--ink); text-align: center; }
+.notices p { margin: 0; padding: .5rem 1rem; }
+.demo { background: var(--ink); color: var(--paper); font-weight: 700; font-size: 1.375rem; line-height: 1.25; text-wrap: balance; }
+.research { font-size: .875rem; line-height: 1.35; font-weight: 600; }
+
+main { max-width: 50rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+h1 { font-size: 1.625rem; line-height: 1.25; margin: 0 0 .5rem; text-wrap: balance; }
+h2 { font-size: 1.125rem; margin: 2rem 0 .75rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .25rem; }
+p { margin: 0 0 .75rem; }
+
+.fields { display: grid; gap: 1.25rem 1.5rem; }
+.field { min-width: 0; }
+label { display: block; font-weight: 600; margin-bottom: .25rem; }
+.unit { font-weight: 400; color: var(--muted); }
+input, select { width: 100%; min-height: 2.75rem; padding: .5rem .625rem; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 0; }
+input:hover, select:hover { border-color: var(--ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+[aria-invalid="true"] { border: 2px solid var(--ink); }
+.help { margin: .25rem 0 0; font-size: .875rem; line-height: 1.4; color: var(--muted); }
+.error { margin: .25rem 0 0; font-size: .875rem; line-height: 1.4; font-weight: 700; }
+.error::before { content: "Error: "; }
+
+details { margin-top: 2rem; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+summary { padding: .75rem 0; font-size: 1.125rem; font-weight: 700; cursor: pointer; }
+details[open] { padding-bottom: 1.5rem; }
+
+.actions { display: flex; gap: .75rem; margin-top: 1.5rem; }
+button { min-height: 2.75rem; padding: .5rem 1.5rem; font: inherit; font-weight: 700; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; }
+button.secondary { color: var(--ink); background: var(--paper); }
+
+.box { margin-top: 2rem; padding: 1.25rem; border: 2px solid var(--ink); }
+.box h2 { margin-top: 0; }
+.box ul { margin: 0 0 .75rem; padding-left: 1.25rem; }
+.box a { color: inherit; }
+#result .demo { margin: -1.25rem -1.25rem 1.25rem; padding: .625rem 1.25rem; }
+#decision { font-size: 1.625rem; line-height: 1.25; margin-bottom: .5rem; }
+#result.above { border-width: 6px; }
+#score { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 40rem) {
+  .fields { grid-template-columns: 1fr 1fr; }
+}

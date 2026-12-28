@@ -14,3 +14,10 @@ build/
 node_modules/
 __pycache__/
 .DS_Store
+
+# ONNX models, imputers and study builds. Only the practice files may be committed.
+*.onnx
+!model.demo.onnx
+imputer*.json
+!imputer.demo.json
+FI_calculator_study_model*.html

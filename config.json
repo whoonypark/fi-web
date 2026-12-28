@@ -1,0 +1,5 @@
+{
+  "note": "How blank optional inputs are filled: \"median\" or \"mice\". Run tools/build_html.mjs again after a change. Keep study on median until the real imputer.json has arrived and has been checked.",
+  "demo": "mice",
+  "study": "median"
+}

@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { predict, readInputs } from "../model.js";
+import { fillBlanks } from "../src/impute.js";
+import { predict, readInputs } from "../src/model.js";
 
 const { fields } = JSON.parse(readFileSync(new URL("./fields.json", import.meta.url), "utf8"));
 const model = {
@@ -85,4 +86,41 @@ test("hand-calculated score", () => {
   assert.ok(Math.abs(older.score - 1 / (1 + Math.exp(-2 / 3))) < 1e-15 && older.above);
   const split = predict(model, readInputs(model, { ...good, age: "50" }).values);
   assert.ok(Math.abs(split.score - 1 / (1 + Math.exp(2))) < 1e-15 && !split.above);
+});
+
+// A tiny imputer: platelets from age, then bilirubin from the platelets estimated just before.
+const names = fields.map((f) => f.name);
+const stump = (name, threshold, low, high) =>
+  ({ feature: [names.indexOf(name), -1, -1], threshold: [threshold, 0, 0], left: [1, -1, -1], right: [2, -1, -1], value: [0, low, high] });
+const imputer = {
+  features: names,
+  models: [
+    { variable: "platelet_avg", trees: [stump("age", 50, 100, 300), stump("age", 50, 200, 500)] },
+    { variable: "bilirubin_max", trees: [stump("platelet_avg", 250, 1, 999)] },
+  ],
+};
+
+test("without an imputer every blank gets the median", () => {
+  const { values, replaced } = fillBlanks(model, null, readInputs(model, good).values);
+  assert.equal(replaced.length, 13);
+  for (const field of fields.filter((f) => !f.required)) assert.equal(values[field.name], field.min);
+});
+
+test("the imputer averages its trees, follows the order and stays inside the accepted range", () => {
+  const { values, replaced } = fillBlanks(model, imputer, readInputs(model, good).values);
+  assert.equal(values.platelet_avg, 400); // age 60: (300 + 500) / 2
+  assert.equal(values.bilirubin_max, 80); // 400 > 250 gives 999, limited to 80
+  assert.equal(replaced.length, 13);
+  const younger = fillBlanks(model, imputer, readInputs(model, { ...good, age: "50" }).values).values;
+  assert.deepEqual([younger.platelet_avg, younger.bilirubin_max], [150, 1]);
+});
+
+test("typed values never change, zero included, and the same input gives the same result", () => {
+  const typed = readInputs(model, { ...good, platelet_avg: "0", bilirubin_max: "2.5" }).values;
+  const first = fillBlanks(model, imputer, typed);
+  assert.equal(first.values.platelet_avg, 0);
+  assert.equal(first.values.bilirubin_max, 2.5);
+  for (const name of Object.keys(good)) assert.equal(first.values[name], Number(good[name]));
+  assert.ok(!first.replaced.includes("platelet_avg") && !first.replaced.includes("bilirubin_max"));
+  assert.deepEqual(fillBlanks(model, imputer, typed), first);
 });

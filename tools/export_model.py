@@ -70,6 +70,7 @@ def load_source(folder):
     check_training_rows(adaboost_of(saved["estimator"], len(features)), stats)
     return {"demo": stats.get("demo") is True, "features": features, "preprocessing": preprocessing,
             "estimator": saved["estimator"], "threshold": float(record["threshold"]),
+            "train_rows": (stats["n_train_patient_days"], stats["n_train_fi_positive"]),
             "sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest()}
 
 

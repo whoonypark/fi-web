@@ -1,10 +1,11 @@
-// Input checks and AdaBoost calculation. No page code here, so Node can test it.
+// Input checks, and the original hand-written AdaBoost calculation. The page now runs
+// the ONNX model instead (score.js); predict() stays as an independent check for the tests.
 
 const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
 
 // A score this close to the threshold counts as equal to it. The last digit of
 // exp() can differ between Python and browsers; real score gaps are far larger.
-const TIE = 1e-12;
+export const TIE = 1e-12;
 
 function checkField(field, text) {
   if (text === "") {

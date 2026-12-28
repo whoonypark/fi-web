@@ -1,9 +1,24 @@
-import { MODEL_FILE } from "./config.js";
-import { predict, readInputs } from "./model.js";
+import { imputer, model, onnx, wasmGzip } from "embedded";
+import { fillBlanks } from "./impute.js";
+import { readInputs } from "./model.js";
+import { loadScorer } from "./score.js";
 
 const $ = (id) => document.getElementById(id);
 const form = $("form");
-let model;
+let score;
+let currentRun = 0;
+
+const TEXT = imputer
+  ? {
+      replaced: (n) => `Replaced with MICE-style estimates (${n})`,
+      none: "No values were replaced",
+      note: "Each estimate was calculated from the other values by decision trees made for this page. This is not the imputation used in the study, so results with replaced values can differ from the study model.",
+    }
+  : {
+      replaced: (n) => `Replaced with the median (${n})`,
+      none: "No values were replaced with the median",
+      note: "The study filled in missing values with a different method, so results with replaced values can differ from the study model.",
+    };
 
 function add(parent, tag, text, properties = {}) {
   const node = Object.assign(document.createElement(tag), properties);
@@ -13,8 +28,12 @@ function add(parent, tag, text, properties = {}) {
 }
 
 function withUnit(value, field) {
-  if (field.choices) return field.choices.find((c) => c.value === value)?.label ?? String(value);
   const rounded = String(Number(value.toPrecision(4)));
+  if (field.choices) {
+    // An estimate can fall between the choices, for example 0.13.
+    return field.choices.find((c) => c.value === value)?.label
+      ?? `${rounded} (${field.choices.map((c) => `${c.value} = ${c.label}`).join(", ")})`;
+  }
   // A unit that starts with a digit is a score range such as "0-4".
   return field.unit && !/^\d/.test(field.unit) ? `${rounded} ${field.unit}` : rounded;
 }
@@ -48,6 +67,8 @@ function showFieldError(name, message) {
 }
 
 function clearOutput() {
+  currentRun += 1; // A calculation still running must not show its result.
+  $("status").hidden = true;
   $("problems").hidden = true;
   $("result").hidden = true;
 }
@@ -73,27 +94,45 @@ function showProblems(errors) {
   reveal("problems");
 }
 
-function showResult({ score, above, medianUsed }) {
+function showResult({ score, above }, { values, replaced: names }) {
   $("result").classList.toggle("above", above);
   $("decision").textContent = above ? "Above high-risk threshold" : "Below high-risk threshold";
   $("score").textContent = `Model score ${score.toFixed(4)}, threshold ${model.threshold.toFixed(4)}`;
-  const replaced = model.fields.filter((f) => medianUsed.includes(f.name)).sort((a, b) => a.order - b.order);
-  $("median-title").textContent = replaced.length
-    ? `Replaced with the median (${replaced.length})`
-    : "No values were replaced with the median";
-  $("median-list").replaceChildren();
-  for (const field of replaced) add($("median-list"), "li", `${field.label}: ${withUnit(field.median, field)}`);
-  $("median-note").hidden = replaced.length === 0;
+  $("score").dataset.score = score; // All digits, for the browser tests.
+  const replaced = model.fields.filter((f) => names.includes(f.name)).sort((a, b) => a.order - b.order);
+  $("replaced-title").textContent = replaced.length ? TEXT.replaced(replaced.length) : TEXT.none;
+  $("replaced-list").replaceChildren();
+  for (const field of replaced) {
+    add($("replaced-list"), "li", `${field.label}: ${withUnit(values[field.name], field)}`).dataset.value = values[field.name];
+  }
+  $("replaced-note").textContent = TEXT.note;
+  $("replaced-note").hidden = replaced.length === 0;
   reveal("result");
 }
 
-form.addEventListener("submit", (event) => {
+function showFailure(message) {
+  $("status").textContent = message;
+  $("status").hidden = false;
+}
+
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearOutput();
+  const run = currentRun;
   const { values, errors } = readInputs(model, Object.fromEntries(new FormData(form)));
   for (const field of model.fields) showFieldError(field.name, errors.find((e) => e.name === field.name)?.message ?? "");
-  if (errors.length) showProblems(errors.sort((a, b) => fieldOrder(a) - fieldOrder(b)));
-  else showResult(predict(model, values));
+  if (errors.length) {
+    showProblems(errors.sort((a, b) => fieldOrder(a) - fieldOrder(b)));
+    return;
+  }
+  try {
+    const filled = fillBlanks(model, imputer, values);
+    const result = await score(filled.values);
+    if (run === currentRun) showResult(result, filled);
+  } catch (error) {
+    console.error(error);
+    if (run === currentRun) showFailure("The calculation failed, so there is no result. Reload the page to try again.");
+  }
 });
 
 const fieldOrder = (error) => model.fields.find((f) => f.name === error.name).order;
@@ -110,23 +149,22 @@ form.addEventListener("reset", () => {
 });
 
 async function start() {
-  const response = await fetch(MODEL_FILE, { cache: "no-cache" });
-  if (!response.ok) throw new Error(`${MODEL_FILE}: ${response.status}`);
-  const loaded = await response.json();
-  if (loaded.format !== "fi-web-model-1" || typeof loaded.demo !== "boolean") throw new Error("Unknown model format");
-  model = loaded;
+  if (model.format !== "fi-web-model-1" || typeof model.demo !== "boolean") throw new Error("Unknown model format");
   if (model.demo) {
     document.title = `DEMO - ${document.title}`;
     $("demo-banner").hidden = false;
     $("demo-result").hidden = false;
   }
+  const wasm = await new Response(new Blob([wasmGzip]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  score = await loadScorer(model, onnx, wasm);
   [...model.fields].sort((a, b) => a.order - b.order).forEach(addField);
   $("optional-count").textContent = model.fields.filter((f) => !f.required).length;
+  if (imputer) $("blank-help").textContent = "Leave a field blank if the value is unknown. A blank is replaced with a MICE-style estimate calculated from the other values. If the true value is zero, enter 0.";
   $("status").hidden = true;
   form.hidden = false;
 }
 
 start().catch((error) => {
   console.error(error);
-  $("status").textContent = "The model file could not be loaded, so nothing can be calculated. Reload the page to try again.";
+  showFailure("The model file could not be loaded, so nothing can be calculated. Reload the page to try again.");
 });
